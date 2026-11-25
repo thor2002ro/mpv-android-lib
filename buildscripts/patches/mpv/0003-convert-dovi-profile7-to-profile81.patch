@@ -210,7 +210,7 @@ new file mode 100644
 index 0000000..f3db4d6
 --- /dev/null
 +++ b/demux/dovi_profile_convert.c
-@@ -0,0 +1,339 @@
+@@ -0,0 +1,353 @@
 +#include <stddef.h>
 +#include <stdint.h>
 +#include <string.h>
@@ -326,6 +326,8 @@ index 0000000..f3db4d6
 +        return DOVI_PRESENTATION_PROFILE_8_1;
 +    case DOVI_TARGET_PROFILE_8_4:
 +        return DOVI_PRESENTATION_PROFILE_8_4;
++    case DOVI_TARGET_HDR10:
++        return DOVI_PRESENTATION_HDR10;
 +    case DOVI_TARGET_SOURCE_BASE_PRESENTATION:
 +        return DOVI_PRESENTATION_UNKNOWN;
 +    default:
@@ -348,15 +350,21 @@ index 0000000..f3db4d6
 +        return false;
 +
 +    AVCodecParameters *codecpar = stream->codec->lav_codecpar;
-+    if (request->target == DOVI_TARGET_SOURCE_BASE_PRESENTATION) {
++    if (request->target == DOVI_TARGET_SOURCE_BASE_PRESENTATION ||
++        request->target == DOVI_TARGET_HDR10) {
 +        stream->codec->dovi = false;
 +        stream->codec->dv_profile = 0;
 +        stream->codec->dv_level = 0;
 +        stream->codec->dv_el_present = false;
-+        if (codecpar)
++        if (codecpar) {
 +            remove_side_data(codecpar->coded_side_data,
 +                             &codecpar->nb_coded_side_data,
 +                             AV_PKT_DATA_DOVI_CONF);
++            if (request->target == DOVI_TARGET_HDR10)
++                remove_side_data(codecpar->coded_side_data,
++                                 &codecpar->nb_coded_side_data,
++                                 AV_PKT_DATA_DYNAMIC_HDR10_PLUS);
++        }
 +        return true;
 +    }
 +
@@ -409,6 +417,8 @@ index 0000000..f3db4d6
 +        return output == DOVI_PRESENTATION_PROFILE_8_1;
 +    case DOVI_TARGET_PROFILE_8_4:
 +        return output == DOVI_PRESENTATION_PROFILE_8_4;
++    case DOVI_TARGET_HDR10:
++        return output == DOVI_PRESENTATION_HDR10;
 +    case DOVI_TARGET_SOURCE_BASE_PRESENTATION:
 +        return source_base != DOVI_PRESENTATION_UNKNOWN && output == source_base;
 +    default:
@@ -429,6 +439,10 @@ index 0000000..f3db4d6
 +        remove_side_data(packet->avpacket->side_data,
 +                         &packet->avpacket->side_data_elems,
 +                         AV_PKT_DATA_DOVI_CONF);
++        if (request->target == DOVI_TARGET_HDR10)
++            remove_side_data(packet->avpacket->side_data,
++                             &packet->avpacket->side_data_elems,
++                             AV_PKT_DATA_DYNAMIC_HDR10_PLUS);
 +        return true;
 +    }
 +
