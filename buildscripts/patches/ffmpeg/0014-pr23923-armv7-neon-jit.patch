@@ -1,6 +1,6 @@
 Subject: [PATCH] swscale/arm: add experimental LLVM ARMv7 NEON JIT
 
-Extension of patch 0007 to FFmpeg master e0e6ca1e29ef3f6b1e9b7d8656fe341eee8cf647.
+Extension of patch 0007 for FFmpeg master.
 Uses LLVM's ARM assembler, shared W^X allocation, and instruction-cache flush.
 Preserves AAPCS32 registers and supports Thumb-2 callers. Fuses unsigned
 8-bit planar/packed reads and writes, channel moves, clears, shifts and clamps.
@@ -9,7 +9,7 @@ Requires explicit runtime selection through the frame-based scaling API;
 the legacy sws_scale API does not use graph/UOp backends.
 
 diff --git a/configure b/configure
-index 5c3ddf0..7b2ed5b 100755
+index df42e0f9..4e7fdc65 100755
 --- a/configure
 +++ b/configure
 @@ -109,6 +109,7 @@ Configuration options:
@@ -20,41 +20,41 @@ index 5c3ddf0..7b2ed5b 100755
    --disable-all            disable building components, libraries and programs
    --disable-autodetect     disable automatically detected external libraries [no]
    --disable-checkasm       disable building the checkasm test binary [no]
-@@ -2201,6 +2202,7 @@ DOCUMENT_LIST="
+@@ -2203,6 +2204,7 @@ DOCUMENT_LIST="
  "
-
+ 
  FEATURE_LIST="
 +    arm_neon_jit
      checkasm
      ftrapv
      gray
-@@ -4357,6 +4359,7 @@ shader_compression_suggest="zlib"
+@@ -4382,6 +4384,7 @@ shader_compression_suggest="zlib"
  avcodec_extralibs="pthreads_extralibs iconv_extralibs dxva2_extralibs liblcevc_dec_extralibs lcms2_extralibs"
  avfilter_extralibs="pthreads_extralibs"
  avutil_extralibs="d3d11va_extralibs d3d12va_extralibs mediacodec_extralibs nanosleep_extralibs pthreads_extralibs vaapi_drm_extralibs vaapi_x11_extralibs vaapi_win32_extralibs vdpau_x11_extralibs"
 +arm_neon_jit_deps="arm neon unstable mmap mprotect llvm"
  swscale_extralibs="llvm_extralibs"
-
+ 
  # programs
-@@ -4457,6 +4460,7 @@ enable safe_bitstream_reader
+@@ -4482,6 +4485,7 @@ enable safe_bitstream_reader
  enable static
  enable swscale_alpha
  enable unstable
 +enable arm_neon_jit
  enable valgrind_backtrace
-
+ 
  sws_max_filter_size_default=256
-@@ -6455,6 +6459,7 @@ log "Symbol prefix detected as: '${extern_prefix}'"
+@@ -6478,6 +6482,7 @@ log "Symbol prefix detected as: '${extern_prefix}'"
  check_cc pragma_deprecated "" '_Pragma("GCC diagnostic push") _Pragma("GCC diagnostic ignored \"-Wdeprecated-declarations\"")'
-
+ 
  test_cpp_condition stdlib.h "defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)" && enable bigendian
 +enabled bigendian && disable arm_neon_jit
-
+ 
  check_cc const_nan math.h "struct { double d; } static const bar[] = { { NAN } }"
-
-@@ -7367,9 +7372,11 @@ enabled libvorbis         && require_pkg_config libvorbis vorbis vorbis/codec.h
+ 
+@@ -7455,9 +7460,11 @@ enabled libvorbis         && require_pkg_config libvorbis vorbis vorbis/codec.h
                               require_pkg_config libvorbisenc vorbisenc vorbis/vorbisenc.h vorbis_encode_init
-
+ 
  enabled llvm              && {
 -    enabled aarch64 || die "ERROR: --enable-llvm is only supported on aarch64"
 +    enabled_any aarch64 arm || die "ERROR: --enable-llvm is only supported on ARM"
@@ -67,30 +67,30 @@ index 5c3ddf0..7b2ed5b 100755
      test "$target_os" = android && llvm_cxxlib="-lc++"
      check_lib_cxx llvm "llvm/MC/MCAsmInfo.h" "llvm::MCAsmInfo" $llvm_cflags $llvm_libs $llvm_cxxlib || die "ERROR: LLVM not found"
 diff --git a/libswscale/aarch64/ops_jit_llvm.cpp b/libswscale/aarch64/ops_jit_llvm.cpp
-index 03ce1b6..624ef69 100644
+index 03ce1b67..624ef69b 100644
 --- a/libswscale/aarch64/ops_jit_llvm.cpp
 +++ b/libswscale/aarch64/ops_jit_llvm.cpp
 @@ -18,10 +18,16 @@
   * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
   */
-
+ 
 +#include "config.h"
 +
  /* Prevent collision with LLVM's usage of PIC as a parameter name. */
  #undef PIC
-
+ 
  #include <mutex>
 +#if ARCH_ARM
 +#include <array>
 +#include <vector>
 +#endif
-
+ 
  #include <llvm/MC/MCAsmBackend.h>
  #include <llvm/MC/MCAsmInfo.h>
 @@ -54,6 +60,19 @@ extern "C" {
-
+ 
  using namespace llvm;
-
+ 
 +#if ARCH_ARM
 +static int publish_code(StringRef bytes, uint8_t **text, size_t *size)
 +{
@@ -126,7 +126,7 @@ index 03ce1b6..624ef69 100644
 +#else
      static const char triple_name[] = "aarch64-unknown-linux-gnu";
 +#endif
-
+ 
      static std::once_flag initialized;
      std::call_once(initialized, [] {
 +#if ARCH_ARM
@@ -139,12 +139,12 @@ index 03ce1b6..624ef69 100644
          LLVMInitializeAArch64AsmParser();
 +#endif
      });
-
+ 
      std::string err;
 @@ -211,6 +250,17 @@ int ff_sws_jit_assemble_llvm(void *logctx, const char *src,
              return AVERROR_INVALIDDATA;
          }
-
+ 
 +#if ARCH_ARM
 +        /* Keep bounded byte copies; each caller still owns a separate W^X mapping. */
 +        if (strlen(src) <= 16384 && contents->size() <= 16384) {
@@ -165,10 +165,10 @@ index 03ce1b6..624ef69 100644
          return ff_sws_jit_protect(*out_text, *out_size);
 +#endif
      }
-
+ 
      av_log(logctx, AV_LOG_WARNING, "LLVM JIT: no .text section in assembled output\n");
 diff --git a/libswscale/arm/Makefile b/libswscale/arm/Makefile
-index 792da6b..7abb143 100644
+index 792da6b7..7abb143d 100644
 --- a/libswscale/arm/Makefile
 +++ b/libswscale/arm/Makefile
 @@ -6,3 +6,5 @@ NEON-OBJS   += arm/rgb2yuv_neon_16.o
@@ -179,7 +179,7 @@ index 792da6b..7abb143 100644
 +NEON-OBJS-$(CONFIG_ARM_NEON_JIT) += arm/ops_jit.o aarch64/ops_jit_llvm.o
 diff --git a/libswscale/arm/ops_jit.c b/libswscale/arm/ops_jit.c
 new file mode 100644
-index 0000000..0984231
+index 00000000..09842311
 --- /dev/null
 +++ b/libswscale/arm/ops_jit.c
 @@ -0,0 +1,355 @@
@@ -539,7 +539,7 @@ index 0000000..0984231
 +    .hw_format = AV_PIX_FMT_NONE,
 +};
 diff --git a/libswscale/ops.c b/libswscale/ops.c
-index a0c1bab..28c2cfa 100644
+index 3e7458dd..93ccffd8 100644
 --- a/libswscale/ops.c
 +++ b/libswscale/ops.c
 @@ -35,6 +35,7 @@ extern const SwsOpBackend backend_c;
@@ -560,7 +560,7 @@ index a0c1bab..28c2cfa 100644
      &backend_x86,
  #endif
 diff --git a/libswscale/options.c b/libswscale/options.c
-index 8a7a2bd..34c7fe9 100644
+index 8a7a2bd2..34c7fe9d 100644
 --- a/libswscale/options.c
 +++ b/libswscale/options.c
 @@ -116,6 +116,7 @@ static const AVOption swscale_options[] = {
@@ -570,9 +570,9 @@ index 8a7a2bd..34c7fe9 100644
 +        { "arm_jit",     "ARMv7 NEON JIT kernels",        0, AV_OPT_TYPE_CONST, { .i64 = SWS_BACKEND_ARM_JIT }, .flags = VE, .unit = "sws_backend" },
          { "aarch64_jit", "AArch64 JIT NEON kernels",      0,                 AV_OPT_TYPE_CONST,  { .i64  = SWS_BACKEND_AARCH64_JIT }, .flags = VE, .unit = "sws_backend" },
          { "spirv",       "Vulkan SPIR-V backend",         0,                 AV_OPT_TYPE_CONST,  { .i64  = SWS_BACKEND_SPIRV       }, .flags = VE, .unit = "sws_backend" },
-
+ 
 diff --git a/libswscale/swscale.h b/libswscale/swscale.h
-index 01f5dd8..2aa1553 100644
+index 01f5dd81..2aa1553e 100644
 --- a/libswscale/swscale.h
 +++ b/libswscale/swscale.h
 @@ -117,6 +117,7 @@ typedef enum SwsBackend {
@@ -589,5 +589,5 @@ index 01f5dd8..2aa1553 100644
                                SWS_BACKEND_AARCH64_JIT |
 +                              SWS_BACKEND_ARM_JIT |
                                SWS_BACKEND_SPIRV,
-
+ 
      SWS_BACKEND_ALL = SWS_BACKEND_STABLE | SWS_BACKEND_UNSTABLE,

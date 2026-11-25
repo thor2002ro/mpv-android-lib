@@ -1,5 +1,5 @@
 diff --git a/configure b/configure
-index 3a0ee5d..79e39c2 100755
+index eed7a76a..df42e0f9 100755
 --- a/configure
 +++ b/configure
 @@ -322,6 +322,7 @@ External library support:
@@ -18,7 +18,7 @@ index 3a0ee5d..79e39c2 100755
    --nvcc=NVCC              use Nvidia CUDA compiler NVCC or clang [$nvcc_default]
    --ld=LD                  use linker LD [$ld_default]
    --metalcc=METALCC        use metal compiler METALCC [$metalcc_default]
-@@ -2128,6 +2130,7 @@ EXTERNAL_LIBRARY_LIST="
+@@ -2140,6 +2142,7 @@ EXTERNAL_LIBRARY_LIST="
      libzimg
      libzmq
      libzvbi
@@ -26,7 +26,7 @@ index 3a0ee5d..79e39c2 100755
      lv2
      mediacodec
      ohcodec
-@@ -2862,6 +2865,7 @@ CMDLINE_SET="
+@@ -2880,6 +2883,7 @@ CMDLINE_SET="
      ignore_tests
      install
      ld
@@ -34,7 +34,7 @@ index 3a0ee5d..79e39c2 100755
      ln_s
      logfile
      malloc_prefix
-@@ -4357,6 +4361,7 @@ shader_compression_suggest="zlib"
+@@ -4378,6 +4382,7 @@ shader_compression_suggest="zlib"
  avcodec_extralibs="pthreads_extralibs iconv_extralibs dxva2_extralibs liblcevc_dec_extralibs lcms2_extralibs"
  avfilter_extralibs="pthreads_extralibs"
  avutil_extralibs="d3d11va_extralibs d3d12va_extralibs mediacodec_extralibs nanosleep_extralibs pthreads_extralibs vaapi_drm_extralibs vaapi_x11_extralibs vaapi_win32_extralibs vdpau_x11_extralibs"
@@ -42,7 +42,7 @@ index 3a0ee5d..79e39c2 100755
  
  # programs
  ffmpeg_deps="avcodec avfilter avformat threads"
-@@ -4402,6 +4407,7 @@ makeinfo_default="makeinfo"
+@@ -4423,6 +4428,7 @@ makeinfo_default="makeinfo"
  install="install"
  ln_s_default="ln -s -f"
  glslc_default="glslc"
@@ -50,7 +50,7 @@ index 3a0ee5d..79e39c2 100755
  metalcc_default="xcrun -sdk macosx metal"
  metallib_default="xcrun -sdk macosx metallib"
  nm_default="nm -g"
-@@ -5053,7 +5059,7 @@ if enabled cuda_nvcc; then
+@@ -5074,7 +5080,7 @@ if enabled cuda_nvcc; then
  fi
  
  set_default arch cc doxygen pkg_config ranlib strip sysinclude \
@@ -59,7 +59,7 @@ index 3a0ee5d..79e39c2 100755
  enabled cross_compile || host_cc_default=$cc
  set_default host_cc
  
-@@ -7386,6 +7392,16 @@ enabled libvo_amrwbenc    && { check_pkg_config libvo_amrwbenc vo-amrwbenc vo-am
+@@ -7448,6 +7454,16 @@ enabled libvo_amrwbenc    && { check_pkg_config libvo_amrwbenc vo-amrwbenc vo-am
  enabled libvorbis         && require_pkg_config libvorbis vorbis vorbis/codec.h vorbis_info_init &&
                               require_pkg_config libvorbisenc vorbisenc vorbis/vorbisenc.h vorbis_encode_init
  
@@ -77,7 +77,7 @@ index 3a0ee5d..79e39c2 100755
  
  enabled libvpx            && {
 diff --git a/libswscale/aarch64/Makefile b/libswscale/aarch64/Makefile
-index 734ad32..c067d98 100644
+index 734ad324..c067d98b 100644
 --- a/libswscale/aarch64/Makefile
 +++ b/libswscale/aarch64/Makefile
 @@ -12,8 +12,18 @@ NEON-OBJS   += aarch64/hscale.o                 \
@@ -100,7 +100,7 @@ index 734ad32..c067d98 100644
  	$(M)$< > $@.tmp
  	$(CP) $@.tmp $@
 diff --git a/libswscale/aarch64/ops.c b/libswscale/aarch64/ops.c
-index 0c4fb7d..7349938 100644
+index b35882c8..b7d447d0 100644
 --- a/libswscale/aarch64/ops.c
 +++ b/libswscale/aarch64/ops.c
 @@ -24,7 +24,8 @@
@@ -113,7 +113,7 @@ index 0c4fb7d..7349938 100644
  
  /**
   * Check that there is no mismatch for the SwsOpExec/SwsOpImpl offset
-@@ -113,7 +114,7 @@ static int aarch64_setup_dither(const SwsUOp *uop, SwsImplResult *res)
+@@ -114,7 +115,7 @@ static int aarch64_setup_dither(const SwsUOp *uop, SwsImplResult *res)
  }
  
  /*********************************************************************/
@@ -122,7 +122,7 @@ index 0c4fb7d..7349938 100644
                           SwsImplResult *out)
  {
      switch (uop->uop) {
-@@ -178,14 +179,14 @@ static int compile_uops_aarch64(SwsContext *ctx, const SwsUOpList *uops,
+@@ -185,14 +186,14 @@ static int compile_uops_aarch64(SwsContext *ctx, const SwsUOpList *uops,
      /* Look up kernel functions. */
      for (int i = 0; i < uops->num_ops; i++) {
          SwsAArch64OpImplParams params = { 0 };
@@ -138,10 +138,10 @@ index 0c4fb7d..7349938 100644
 +        ret = ff_sws_aarch64_setup(&uops->ops[i], &params, &res);
          if (ret < 0)
              goto error;
-         ret = ff_sws_op_chain_append(chain, func, res.free, &res.priv);
+         av_assert1(res.priv_size == aarch64_priv_size(&params));
 diff --git a/libswscale/aarch64/ops.h b/libswscale/aarch64/ops.h
 new file mode 100644
-index 0000000..9f1e29f
+index 00000000..9f1e29f4
 --- /dev/null
 +++ b/libswscale/aarch64/ops.h
 @@ -0,0 +1,29 @@
@@ -175,7 +175,7 @@ index 0000000..9f1e29f
 +
 +#endif /* SWSCALE_AARCH64_OPS_H */
 diff --git a/libswscale/aarch64/ops_asmgen.c b/libswscale/aarch64/ops_asmgen.c
-index b2eb0b1..7996eb1 100644
+index ffd5e8cb..83f437da 100644
 --- a/libswscale/aarch64/ops_asmgen.c
 +++ b/libswscale/aarch64/ops_asmgen.c
 @@ -18,16 +18,13 @@
@@ -333,7 +333,7 @@ index b2eb0b1..7996eb1 100644
  }
  
  /*********************************************************************/
-@@ -268,9 +208,9 @@ static void asmgen_op_read_packed_n(SwsAArch64Context *s, const SwsAArch64OpImpl
+@@ -267,9 +207,9 @@ static void asmgen_op_read_packed_n(SwsAArch64Context *s, const SwsAArch64OpImpl
      RasmContext *r = s->rctx;
  
      switch (p->mask) {
@@ -346,7 +346,7 @@ index b2eb0b1..7996eb1 100644
      }
  }
  
-@@ -359,9 +299,9 @@ static void asmgen_op_write_packed_n(SwsAArch64Context *s, const SwsAArch64OpImp
+@@ -357,9 +297,9 @@ static void asmgen_op_write_packed_n(SwsAArch64Context *s, const SwsAArch64OpImp
      RasmContext *r = s->rctx;
  
      switch (p->mask) {
@@ -359,7 +359,7 @@ index b2eb0b1..7996eb1 100644
      }
  }
  
-@@ -1064,3 +1004,42 @@ static void asmgen_op_dither(SwsAArch64Context *s, const SwsAArch64OpImplParams
+@@ -1067,3 +1007,43 @@ static void asmgen_op_dither(SwsAArch64Context *s, const SwsAArch64OpImplParams
          prev_i = i;
      }
  }
@@ -385,6 +385,7 @@ index b2eb0b1..7996eb1 100644
 +    case SWS_UOP_LSHIFT:       asmgen_op_lshift(s, p, regs);       break;
 +    case SWS_UOP_RSHIFT:       asmgen_op_rshift(s, p, regs);       break;
 +    case SWS_UOP_CLEAR:        asmgen_op_clear(s, p, regs);        break;
++    case SWS_UOP_ADD:          asmgen_op_add(s, p, regs);          break;
 +    case SWS_UOP_TO_U8:        asmgen_op_convert(s, p, regs);      break;
 +    case SWS_UOP_TO_U16:       asmgen_op_convert(s, p, regs);      break;
 +    case SWS_UOP_TO_U32:       asmgen_op_convert(s, p, regs);      break;
@@ -403,7 +404,7 @@ index b2eb0b1..7996eb1 100644
 +    }
 +}
 diff --git a/libswscale/aarch64/ops_asmgen.h b/libswscale/aarch64/ops_asmgen.h
-index d77fcab..74a3296 100644
+index 33ba2d11..d3da535b 100644
 --- a/libswscale/aarch64/ops_asmgen.h
 +++ b/libswscale/aarch64/ops_asmgen.h
 @@ -22,6 +22,7 @@
@@ -471,7 +472,7 @@ index d77fcab..74a3296 100644
 +
  #endif /* SWSCALE_AARCH64_OPS_ASMGEN_H */
 diff --git a/libswscale/aarch64/ops_impl.h b/libswscale/aarch64/ops_impl.h
-index ff3181f..94e4094 100644
+index 7a6b2370..6c0c4acc 100644
 --- a/libswscale/aarch64/ops_impl.h
 +++ b/libswscale/aarch64/ops_impl.h
 @@ -52,6 +52,10 @@ typedef struct SwsAArch64OpImplParams {
@@ -486,7 +487,7 @@ index ff3181f..94e4094 100644
  #define LOOP(mask, idx)                 \
      for (int idx = 0; idx < 4; idx++)   \
 diff --git a/libswscale/aarch64/ops_impl_conv.c b/libswscale/aarch64/ops_impl_conv.c
-index 4f8e6e3..8b2d17e 100644
+index 4f8e6e34..8b2d17e5 100644
 --- a/libswscale/aarch64/ops_impl_conv.c
 +++ b/libswscale/aarch64/ops_impl_conv.c
 @@ -19,8 +19,7 @@
@@ -510,10 +511,10 @@ index 4f8e6e3..8b2d17e 100644
      out->uop = uop->uop;
 diff --git a/libswscale/aarch64/ops_jit.c b/libswscale/aarch64/ops_jit.c
 new file mode 100644
-index 0000000..0068d86
+index 00000000..44d95dc6
 --- /dev/null
 +++ b/libswscale/aarch64/ops_jit.c
-@@ -0,0 +1,864 @@
+@@ -0,0 +1,877 @@
 +/*
 + * Copyright (C) 2026 Ramiro Polla
 + *
@@ -536,6 +537,8 @@ index 0000000..0068d86
 +
 +#include <string.h>
 +
++#include "libavutil/refstruct.h"
++
 +#include "../ops_chain.h"
 +#include "../uops_list.h"
 +#include "../jit.h"
@@ -547,12 +550,14 @@ index 0000000..0068d86
 +#include "rasm.h"
 +
 +/*********************************************************************/
++#define SWS_AARCH64_JIT_MAX_OPS 16
++
 +typedef struct SwsAArch64JITContext {
 +    SwsAArch64Context s;
 +
-+    SwsAArch64OpImplParams params[SWS_MAX_OPS];
-+    SwsAArch64OpRegs regs[SWS_MAX_OPS];
-+    SwsImplResult res[SWS_MAX_OPS];
++    SwsAArch64OpImplParams params[SWS_AARCH64_JIT_MAX_OPS];
++    SwsAArch64OpRegs regs[SWS_AARCH64_JIT_MAX_OPS];
++    SwsImplResult res[SWS_AARCH64_JIT_MAX_OPS];
 +
 +    uint8_t *code;
 +    size_t   code_size;
@@ -563,10 +568,8 @@ index 0000000..0068d86
 +    if (priv) {
 +        SwsAArch64JITContext *ctx = priv;
 +        rasm_free(&ctx->s.rctx);
-+        for (int i = 0; i < SWS_MAX_OPS; i++) {
-+            if (ctx->res[i].free)
-+                ctx->res[i].free(&ctx->res[i].priv);
-+        }
++        for (int i = 0; i < SWS_AARCH64_JIT_MAX_OPS; i++)
++            av_refstruct_unref(&ctx->res[i].ref);
 +        if (ctx->code)
 +            ff_sws_jit_free(ctx->code, ctx->code_size);
 +        av_free(ctx);
@@ -751,12 +754,19 @@ index 0000000..0068d86
 +/*********************************************************************/
 +/* Setup helpers. */
 +
-+/* Get value from SwsOpPriv based on the pixel type. */
-+static uint32_t get_priv_val(const SwsOpPriv *priv, SwsPixelType type, int i)
++/* Read a native-endian value from the packed kernel data. */
++static uint32_t get_priv_val(const uint8_t *priv, SwsPixelType type, int i)
 +{
-+    return (type == SWS_PIXEL_U8)  ? priv->u8[i]
-+         : (type == SWS_PIXEL_U16) ? priv->u16[i]
-+         :                           priv->u32[i];
++    if (type == SWS_PIXEL_U8)
++        return priv[i];
++    if (type == SWS_PIXEL_U16) {
++        uint16_t val;
++        memcpy(&val, priv + i * sizeof(val), sizeof(val));
++        return val;
++    }
++    uint32_t val;
++    memcpy(&val, priv + i * sizeof(val), sizeof(val));
++    return val;
 +}
 +
 +/**
@@ -813,7 +823,7 @@ index 0000000..0068d86
 +    jit_alloc_vt(rs, 1, regs->vt);
 +
 +    /* constants */
-+    regs->vk[0] = jit_push_v128(s, res->priv.data);
++    regs->vk[0] = jit_push_v128(s, res->priv);
 +    regs->vk[1] = jit_push_vimm(s, SWS_PIXEL_U8, 1);
 +}
 +
@@ -858,7 +868,7 @@ index 0000000..0068d86
 +    jit_alloc_vt(rs, 2, regs->vt);
 +
 +    /* constants */
-+    regs->vk[0] = jit_push_v128(s, res->priv.data);
++    regs->vk[0] = jit_push_v128(s, res->priv);
 +}
 +
 +static void asmgen_setup_write_nibble(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
@@ -995,7 +1005,7 @@ index 0000000..0068d86
 +    setup_mask_alloc(s, p->mask & ~identity, regs);
 +
 +    /* constants */
-+    regs->vk[0] = jit_push_v128(s, res->priv.data);
++    regs->vk[0] = jit_push_v128(s, res->priv);
 +}
 +
 +static void asmgen_setup_convert(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
@@ -1035,7 +1045,7 @@ index 0000000..0068d86
 +
 +    /* constants */
 +    LOOP_MASK(p, i) {
-+        uint32_t val = get_priv_val(&res->priv, p->type, i);
++        uint32_t val = get_priv_val(res->priv, p->type, i);
 +        regs->vk[i] = jit_push_vimm(s, p->type, val);
 +    }
 +}
@@ -1047,7 +1057,7 @@ index 0000000..0068d86
 +    setup_mask_passthrough(s, p->mask, prev, regs);
 +
 +    /* constants */
-+    uint32_t val = get_priv_val(&res->priv, p->type, 0);
++    uint32_t val = get_priv_val(res->priv, p->type, 0);
 +    regs->vk[0] = jit_push_vimm(s, p->type, val);
 +}
 +
@@ -1066,7 +1076,6 @@ index 0000000..0068d86
 +     */
 +    SwsCompMask save_mask = 0;
 +    bool overwritten[4] = { false, false, false, false };
-+    const SwsPixel *coeffs = (const SwsPixel *) res->priv.ptr;
 +    int i_coeff = 0;
 +    LOOP_MASK(p, i) {
 +        for (int j = 0; j < 5; j++) {
@@ -1078,7 +1087,7 @@ index 0000000..0068d86
 +                save_mask |= SWS_COMP(src_j);
 +            overwritten[i] = true;
 +            /* constants */
-+            regs->linear_vcoeff[i][j] = jit_push_elem(s, SWS_PIXEL_U32, coeffs[i_coeff++].u32);
++            regs->linear_vcoeff[i][j] = jit_push_elem(s, SWS_PIXEL_U32, get_priv_val(res->priv, p->type, i_coeff++));
 +        }
 +    }
 +    setup_mask_alloc(s, save_mask, regs);
@@ -1098,7 +1107,7 @@ index 0000000..0068d86
 +    jit_alloc_vt(rs, 2, regs->vt);
 +
 +    /* constants */
-+    regs->dither_ptr = jit_push_u64(s, (uint64_t) res->priv.ptr);
++    regs->dither_ptr = jit_push_u64(s, (uintptr_t) res->ref);
 +}
 +
 +/* Set up registers for operation. */
@@ -1136,11 +1145,16 @@ index 0000000..0068d86
 +    case SWS_UOP_TO_F32:       asmgen_setup_convert(s, p, prev, regs, res);      break;
 +    case SWS_UOP_EXPAND_PAIR:  asmgen_setup_convert(s, p, prev, regs, res);      break;
 +    case SWS_UOP_EXPAND_QUAD:  asmgen_setup_convert(s, p, prev, regs, res);      break;
++    case SWS_UOP_ADD:          asmgen_setup_clamp(s, p, prev, regs, res);        break;
 +    case SWS_UOP_MIN:          asmgen_setup_clamp(s, p, prev, regs, res);        break;
 +    case SWS_UOP_MAX:          asmgen_setup_clamp(s, p, prev, regs, res);        break;
 +    case SWS_UOP_SCALE:        asmgen_setup_scale(s, p, prev, regs, res);        break;
-+    case SWS_UOP_LINEAR:       asmgen_setup_linear(s, p, prev, regs, res);       break;
-+    case SWS_UOP_LINEAR_FMA:   asmgen_setup_linear(s, p, prev, regs, res);       break;
++    case SWS_UOP_LINEAR:
++    case SWS_UOP_LINEAR_FMA:
++        if (p->type == SWS_PIXEL_U8 || p->type == SWS_PIXEL_U16)
++            return AVERROR(ENOTSUP);
++        asmgen_setup_linear(s, p, prev, regs, res);
++        break;
 +    case SWS_UOP_DITHER:       asmgen_setup_dither(s, p, prev, regs, res, op);   break;
 +    default:
 +        return AVERROR(ENOTSUP);
@@ -1295,7 +1309,7 @@ index 0000000..0068d86
 +    if (!(cpu_flags & AV_CPU_FLAG_NEON))
 +        return AVERROR(ENOTSUP);
 +
-+    if (ops->num_ops > SWS_MAX_OPS)
++    if (ops->num_ops > SWS_AARCH64_JIT_MAX_OPS)
 +        return AVERROR(ENOTSUP);
 +
 +    SwsAArch64JITContext *ctx = av_mallocz(sizeof(*ctx));
@@ -1380,7 +1394,7 @@ index 0000000..0068d86
 +};
 diff --git a/libswscale/aarch64/ops_jit_llvm.cpp b/libswscale/aarch64/ops_jit_llvm.cpp
 new file mode 100644
-index 0000000..03ce1b6
+index 00000000..03ce1b67
 --- /dev/null
 +++ b/libswscale/aarch64/ops_jit_llvm.cpp
 @@ -0,0 +1,229 @@
@@ -1615,7 +1629,7 @@ index 0000000..03ce1b6
 +}
 diff --git a/libswscale/aarch64/ops_jit_llvm.h b/libswscale/aarch64/ops_jit_llvm.h
 new file mode 100644
-index 0000000..f03741c
+index 00000000..f03741c2
 --- /dev/null
 +++ b/libswscale/aarch64/ops_jit_llvm.h
 @@ -0,0 +1,34 @@
@@ -1654,7 +1668,7 @@ index 0000000..f03741c
 +
 +#endif /* SWSCALE_AARCH64_OPS_JIT_LLVM_H */
 diff --git a/libswscale/aarch64/ops_static.c b/libswscale/aarch64/ops_static.c
-index 2a7933d..b3fcdb9 100644
+index 7dbaff72..8aeba6c5 100644
 --- a/libswscale/aarch64/ops_static.c
 +++ b/libswscale/aarch64/ops_static.c
 @@ -37,6 +37,7 @@
@@ -1665,9 +1679,9 @@ index 2a7933d..b3fcdb9 100644
  #define AVUTIL_LOG_H
  #define AVUTIL_MACROS_H
  #define AVUTIL_MEM_H
-@@ -59,6 +60,30 @@
- #define FF_ARRAY_ELEMS(a) (sizeof(a) / sizeof((a)[0]))
+@@ -60,6 +61,30 @@
  #define MKTAG(a,b,c,d) ((a) | ((b) << 8) | ((c) << 16) | ((unsigned)(d) << 24))
+ #define FFALIGN(x, a) (((x)+(a)-1)&~((a)-1))
  
 +static int ff_ctz(uint32_t mask)
 +{
@@ -1696,7 +1710,7 @@ index 2a7933d..b3fcdb9 100644
  static void av_freep(void *ptr)
  {
      void **pptr = (void **) ptr;
-@@ -279,7 +304,7 @@ static void asmgen_setup_scale(SwsAArch64Context *s, const SwsAArch64OpImplParam
+@@ -291,7 +316,7 @@ static void asmgen_setup_scale(SwsAArch64Context *s, const SwsAArch64OpImplParam
      RasmOp priv_ptr = s->tmp0;
      i_add (r, priv_ptr, s->impl, IMM(offsetof_impl_priv));          CMT("v128 *scale_vec_ptr = &impl->priv;");
      asmgen_set_load_cont_node(s);
@@ -1705,7 +1719,7 @@ index 2a7933d..b3fcdb9 100644
  }
  
  static void asmgen_setup_linear(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-@@ -292,17 +317,11 @@ static void asmgen_setup_linear(SwsAArch64Context *s, const SwsAArch64OpImplPara
+@@ -304,17 +329,11 @@ static void asmgen_setup_linear(SwsAArch64Context *s, const SwsAArch64OpImplPara
      RasmOp *vt = regs->vt;
  
      RasmOp ptr = s->tmp0;
@@ -1721,10 +1735,10 @@ index 2a7933d..b3fcdb9 100644
 -    case 4: coeff_veclist = vv_4(vc[0], vc[1], vc[2], vc[3]); break;
 -    }
 +    RasmOp coeff_veclist = a64op_veclist(vc, num_vregs);
-     i_ldr(r, ptr, IMPL_PRIV(s));                            CMT("v128 *vcoeff_ptr = impl->priv.ptr;");
+     i_add(r, ptr, s->impl, IMM(offsetof_impl_priv));        CMT("v128 *vcoeff_ptr = &impl->priv;");
      asmgen_set_load_cont_node(s);
      i_ld1(r, coeff_veclist, a64op_base(ptr));               CMT("coeff_veclist = *vcoeff_ptr;");
-@@ -424,85 +443,96 @@ static const int rw_gprs[] = {
+@@ -436,85 +455,96 @@ static const int rw_gprs[] = {
  
  static void asmgen_common_frame(SwsAArch64Context *s, SwsCompMask imask, SwsCompMask omask)
  {
@@ -1774,9 +1788,9 @@ index 2a7933d..b3fcdb9 100644
  
      /* CPS-related variables. */
 -    s->op0_func  = a64op_gpx(7);
--    s->op1_impl  = a64op_gpx(8);
+-    s->op0_impl  = a64op_gpx(8);
 +    s->op0_func  = a64reg_gpx(rs, 7);
-+    s->op1_impl  = a64reg_gpx(rs, 8);
++    s->op0_impl  = a64reg_gpx(rs, 8);
 +
 +    /* The link register is clobbered by the call to the first kernel. */
 +    a64reg_gpr_clobber(rs, a64op_lr());
@@ -1873,7 +1887,7 @@ index 2a7933d..b3fcdb9 100644
  }
  
  /*********************************************************************/
-@@ -515,7 +545,7 @@ static void asmgen_process_cps(SwsAArch64Context *s, SwsCompMask mask)
+@@ -527,7 +557,7 @@ static void asmgen_process_cps(SwsAArch64Context *s, SwsCompMask mask)
      rasm_func_begin(r, func_name, true, false);
      asmgen_process_frame(s, mask, mask);
  
@@ -1882,7 +1896,7 @@ index 2a7933d..b3fcdb9 100644
  
      /* Load values from impl. */
      rasm_set_current_node(r, s->setup);
-@@ -561,18 +591,9 @@ static void asmgen_op_cps(SwsAArch64Context *s, const SwsAArch64OpEntry *entry)
+@@ -573,18 +603,9 @@ static void asmgen_op_cps(SwsAArch64Context *s, const SwsAArch64OpEntry *entry)
       * Set up vector register dimensions and reshape all vectors
       * accordingly.
       */
@@ -1903,7 +1917,7 @@ index 2a7933d..b3fcdb9 100644
  
      /* Common start for continuation-passing style (CPS) functions. */
      asmgen_set_load_cont_node(s);
-@@ -595,39 +616,7 @@ static void asmgen_op_cps(SwsAArch64Context *s, const SwsAArch64OpEntry *entry)
+@@ -608,40 +629,7 @@ static void asmgen_op_cps(SwsAArch64Context *s, const SwsAArch64OpEntry *entry)
      }
  
      /* Emit uop kernel. */
@@ -1930,6 +1944,7 @@ index 2a7933d..b3fcdb9 100644
 -    case SWS_UOP_TO_F32:       asmgen_op_convert(s, p, &s->regs);      break;
 -    case SWS_UOP_EXPAND_PAIR:  asmgen_op_expand(s, p, &s->regs);       break;
 -    case SWS_UOP_EXPAND_QUAD:  asmgen_op_expand(s, p, &s->regs);       break;
+-    case SWS_UOP_ADD:          asmgen_op_add(s, p, &s->regs);          break;
 -    case SWS_UOP_MIN:          asmgen_op_min(s, p, &s->regs);          break;
 -    case SWS_UOP_MAX:          asmgen_op_max(s, p, &s->regs);          break;
 -    case SWS_UOP_SCALE:        asmgen_op_scale(s, p, &s->regs);        break;
@@ -1945,7 +1960,7 @@ index 2a7933d..b3fcdb9 100644
      if (is_write) {
          /* Write functions return directly. */
 diff --git a/libswscale/aarch64/rasm.c b/libswscale/aarch64/rasm.c
-index b866e1d..e6af3d4 100644
+index b866e1d3..e6af3d42 100644
 --- a/libswscale/aarch64/rasm.c
 +++ b/libswscale/aarch64/rasm.c
 @@ -23,6 +23,7 @@
@@ -2230,7 +2245,7 @@ index b866e1d..e6af3d4 100644
 +    rasm_set_current_node(rctx, saved);
 +}
 diff --git a/libswscale/aarch64/rasm.h b/libswscale/aarch64/rasm.h
-index 7ebd42a..c271bd1 100644
+index 7ebd42ac..c271bd1e 100644
 --- a/libswscale/aarch64/rasm.h
 +++ b/libswscale/aarch64/rasm.h
 @@ -105,6 +105,32 @@ static inline int rasm_op_label_id(RasmOp op)
@@ -2483,7 +2498,7 @@ index 7ebd42a..c271bd1 100644
  /* Helpers to add instructions. */
  
 diff --git a/libswscale/aarch64/rasm_print.c b/libswscale/aarch64/rasm_print.c
-index 6966eef..00fb573 100644
+index 6966eef2..00fb5734 100644
 --- a/libswscale/aarch64/rasm_print.c
 +++ b/libswscale/aarch64/rasm_print.c
 @@ -18,6 +18,7 @@
@@ -2591,7 +2606,7 @@ index 6966eef..00fb573 100644
          }
      }
 diff --git a/libswscale/ops.c b/libswscale/ops.c
-index 07dd1ab..5332988 100644
+index 26c9b223..3e7458dd 100644
 --- a/libswscale/ops.c
 +++ b/libswscale/ops.c
 @@ -34,6 +34,7 @@
@@ -2613,7 +2628,7 @@ index 07dd1ab..5332988 100644
  #elif ARCH_X86_64 && HAVE_X86ASM
      &backend_x86,
 diff --git a/libswscale/options.c b/libswscale/options.c
-index fe6c5a6..8a7a2bd 100644
+index fe6c5a6e..8a7a2bd2 100644
 --- a/libswscale/options.c
 +++ b/libswscale/options.c
 @@ -106,17 +106,18 @@ static const AVOption swscale_options[] = {
@@ -2647,7 +2662,7 @@ index fe6c5a6..8a7a2bd 100644
      { NULL }
  };
 diff --git a/libswscale/swscale.h b/libswscale/swscale.h
-index c913e76..01f5dd8 100644
+index c913e769..01f5dd81 100644
 --- a/libswscale/swscale.h
 +++ b/libswscale/swscale.h
 @@ -117,11 +117,13 @@ typedef enum SwsBackend {
