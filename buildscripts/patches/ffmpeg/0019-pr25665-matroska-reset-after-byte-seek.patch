@@ -1,0 +1,239 @@
+From 799d3fefa7f647ab27769c89aef4d72bb0da39f5 Mon Sep 17 00:00:00 2001
+From: Vincent Herbst <superuser404@tuta.com>
+Date: Tue, 10 Nov 2026 10:59:08 +0100
+Subject: [PATCH 1/2] avformat/matroskadec: reset the parsing state after a
+ byte seek
+
+The demuxer latches end of stream in MatroskaDemuxContext.done, and only
+matroska_read_seek() clears it. A byte seek bypasses matroska_read_seek()
+and only moves the IO position, so after a file had been read to its
+end, every later read returned AVERROR_EOF at once. Reading a file to
+EOF and byte seeking back to 0 read no packets at all.
+
+Honor io_repositioned before reading packets, the way oggdec and av1dec
+do, to reset the parsing, queue and per-track state after an external
+reposition and forget the end of stream. The per-track reset is the one
+matroska_read_seek() already does, now shared through
+matroska_reset_tracks(). Clear the flag after a successful native seek
+so the next read preserves the state that matroska_read_seek()
+established.
+
+Signed-off-by: Vincent Herbst <superuser404@tuta.com>
+---
+ libavformat/matroskadec.c | 39 ++++++++++++++++++++++++++++++---------
+ 1 file changed, 30 insertions(+), 9 deletions(-)
+
+diff --git a/libavformat/matroskadec.c b/libavformat/matroskadec.c
+index d36cc5c3452..077a47a6594 100644
+--- a/libavformat/matroskadec.c
++++ b/libavformat/matroskadec.c
+@@ -3626,6 +3626,22 @@ static void matroska_clear_queue(MatroskaDemuxContext *matroska)
+     ff_packet_list_free(&matroska->queue);
+ }
+ 
++/*
++ * Drop the per-track state that must not carry across a seek.
++ */
++static void matroska_reset_tracks(MatroskaDemuxContext *matroska)
++{
++    MatroskaTrack *tracks = matroska->tracks.elem;
++
++    for (int i = 0; i < matroska->tracks.nb_elem; i++) {
++        tracks[i].audio.pkt_cnt        = 0;
++        tracks[i].audio.sub_packet_cnt = 0;
++        tracks[i].audio.buf_timecode   = AV_NOPTS_VALUE;
++        tracks[i].end_timecode         = 0;
++        tracks[i].next_pts             = AV_NOPTS_VALUE;
++    }
++}
++
+ static int matroska_parse_laces(MatroskaDemuxContext *matroska, uint8_t **buf,
+                                 int size, int type, AVIOContext *pb,
+                                 uint32_t lace_size[256], int *laces)
+@@ -4500,6 +4515,18 @@ static int matroska_read_packet(AVFormatContext *s, AVPacket *pkt)
+     MatroskaDemuxContext *matroska = s->priv_data;
+     int ret = 0;
+ 
++    if (s->io_repositioned) {
++        /* The read position moved without matroska_read_seek(), e.g. by a
++         * byte seek: parse from the new position, and forget an end of
++         * stream reached before it. */
++        s->io_repositioned = 0;
++        matroska_reset_status(matroska, 0, -1);
++        matroska_clear_queue(matroska);
++        matroska_reset_tracks(matroska);
++        matroska->skip_to_keyframe = 0;
++        matroska->done             = 0;
++    }
++
+     if (matroska->resync_pos == -1) {
+         // This can only happen if generic seeking has been used.
+         matroska->resync_pos = avio_tell(s->pb);
+@@ -4519,10 +4546,9 @@ static int matroska_read_seek(AVFormatContext *s, int stream_index,
+                               int64_t timestamp, int flags)
+ {
+     MatroskaDemuxContext *matroska = s->priv_data;
+-    MatroskaTrack *tracks = NULL;
+     AVStream *st = s->streams[stream_index];
+     FFStream *const sti = ffstream(st);
+-    int i, index;
++    int index;
+ 
+     /* Parse the CUES now since we need the index data to seek. */
+     if (matroska->cues_parsing_deferred > 0) {
+@@ -4550,14 +4576,7 @@ static int matroska_read_seek(AVFormatContext *s, int stream_index,
+                       index == sti->nb_index_entries - 1))
+         goto err;
+ 
+-    tracks = matroska->tracks.elem;
+-    for (i = 0; i < matroska->tracks.nb_elem; i++) {
+-        tracks[i].audio.pkt_cnt        = 0;
+-        tracks[i].audio.sub_packet_cnt = 0;
+-        tracks[i].audio.buf_timecode   = AV_NOPTS_VALUE;
+-        tracks[i].end_timecode         = 0;
+-        tracks[i].next_pts             = AV_NOPTS_VALUE;
+-    }
++    matroska_reset_tracks(matroska);
+ 
+     /* We seek to a level 1 element, so set the appropriate status. */
+     matroska_reset_status(matroska, 0, sti->index_entries[index].pos);
+@@ -4569,6 +4589,7 @@ static int matroska_read_seek(AVFormatContext *s, int stream_index,
+     matroska->skip_to_tb       = st->time_base;
+     matroska->skip_to_keyframe = 1;
+     matroska->done             = 0;
++    s->io_repositioned         = 0;
+     avpriv_update_cur_dts(s, st, sti->index_entries[index].timestamp);
+     return 0;
+ err:
+-- 
+2.54.1
+
+
+From 6634390fe5ca6857d965ef7e072d852d182a9b02 Mon Sep 17 00:00:00 2001
+From: Vincent Herbst <superuser404@tuta.com>
+Date: Tue, 10 Nov 2026 10:59:08 +0100
+Subject: [PATCH 2/2] tests/fate/seek: add an EOF byte seek test for Matroska
+
+Add an -eof_byte_seek option to libavformat/tests/seek that reads the
+input to its end and byte seeks back to 0 before the usual seek pattern,
+and run it on mkv/lzo.mka. Without the previous commit every read after
+the byte seek returns EOF.
+
+Signed-off-by: Vincent Herbst <superuser404@tuta.com>
+---
+ libavformat/tests/seek.c         | 11 ++++++++
+ tests/fate/seek.mak              |  2 ++
+ tests/ref/seek/mkv-eof-byte-seek | 45 ++++++++++++++++++++++++++++++++
+ 3 files changed, 58 insertions(+)
+ create mode 100644 tests/ref/seek/mkv-eof-byte-seek
+
+diff --git a/libavformat/tests/seek.c b/libavformat/tests/seek.c
+index e6ee15a22c4..53513ffc242 100644
+--- a/libavformat/tests/seek.c
++++ b/libavformat/tests/seek.c
+@@ -69,6 +69,7 @@ int main(int argc, char **argv)
+     int frame_count = 1;
+     int duration = 4;
+     int seekfirst_stream = -1;
++    int eof_byte_seek = 0;
+ 
+     for(i=2; i<argc; i+=2){
+         if       (!strcmp(argv[i], "-seekforw")){
+@@ -84,6 +85,8 @@ int main(int argc, char **argv)
+             frame_count = atoi(argv[i+1]);
+         } else if(!strcmp(argv[i], "-duration")){
+             duration = atoi(argv[i+1]);
++        } else if(!strcmp(argv[i], "-eof_byte_seek")) {
++            eof_byte_seek = atoi(argv[i+1]);
+         } else if(!strcmp(argv[i], "-fastseek")) {
+             if (atoi(argv[i+1])) {
+                 ic->flags |= AVFMT_FLAG_FAST_SEEK;
+@@ -119,6 +122,14 @@ int main(int argc, char **argv)
+         return 1;
+     }
+ 
++    if (eof_byte_seek) {
++        AVPacket pkt = { 0 };
++        while ((ret = av_read_frame(ic, &pkt)) >= 0)
++            av_packet_unref(&pkt);
++        ret = av_seek_frame(ic, -1, 0, AVSEEK_FLAG_BYTE);
++        printf("ret:%-10s byte seek to 0 after EOF\n", ret_str(ret));
++    }
++
+     if(seekfirst != AV_NOPTS_VALUE){
+         if(firstback)   avformat_seek_file(ic, seekfirst_stream, INT64_MIN, seekfirst, seekfirst, 0);
+         else            avformat_seek_file(ic, seekfirst_stream,
+diff --git a/tests/fate/seek.mak b/tests/fate/seek.mak
+index d33cef4d928..7a9706cda34 100644
+--- a/tests/fate/seek.mak
++++ b/tests/fate/seek.mak
+@@ -184,7 +184,8 @@ FATE_SEEK += $(FATE_SEEK_LAVF_IMAGE2PIPE)
+ FATE_SEEK_EXTRA-$(CONFIG_MP3_DEMUXER)   += fate-seek-extra-mp3
+ FATE_SEEK_EXTRA-$(call ALLYES, CACHE_PROTOCOL PIPE_PROTOCOL MP3_DEMUXER) += fate-seek-cache-pipe
+ FATE_SEEK_EXTRA-$(CONFIG_MATROSKA_DEMUXER) += fate-seek-mkv-codec-delay
++FATE_SEEK_EXTRA-$(CONFIG_MATROSKA_DEMUXER) += fate-seek-mkv-eof-byte-seek
+ FATE_SEEK_EXTRA-$(call ALLYES, MATROSKA_DEMUXER H264_PARSER) += fate-seek-mkv-best-fit-ts
+ FATE_SEEK_EXTRA-$(call ALLYES, MOV_DEMUXER) += fate-seek-extra-mp4
+ FATE_SEEK_EXTRA-$(call ALLYES, MOV_DEMUXER) += fate-seek-empty-edit-mp4
+ FATE_SEEK_EXTRA-$(call ALLYES, MOV_DEMUXER) += fate-seek-test-iibbibb-mp4
+@@ -198,6 +199,7 @@ fate-seek-test-iibbibb-mp4:  CMD = run libavformat/tests/seek$(EXESUF) $(TARGET_
+ fate-seek-test-iibbibb-neg-ctts-mp4:  CMD = run libavformat/tests/seek$(EXESUF) $(TARGET_SAMPLES)/mov/test_iibbibb_neg_ctts.mp4 -duration 13 -frames 4
+ fate-seek-cache-pipe: CMD = cat $(SAMPLES)/gapless/gapless.mp3 | run libavformat/tests/seek$(EXESUF) cache:pipe:0 -read_ahead_limit -1
+ fate-seek-mkv-codec-delay:   CMD = run libavformat/tests/seek$(EXESUF) $(TARGET_SAMPLES)/mkv/codec_delay_opus.mkv
++fate-seek-mkv-eof-byte-seek: CMD = run libavformat/tests/seek$(EXESUF) $(TARGET_SAMPLES)/mkv/lzo.mka -eof_byte_seek 1
+ fate-seek-mkv-best-fit-ts:   CMD = run libavformat/tests/seek$(EXESUF) $(TARGET_SAMPLES)/mkv/test7_cut.mkv -duration 4 -frames 3 -best_fit_ts 1
+ fate-seek-sacd: CMD = run libavformat/tests/seek$(EXESUF) $(TARGET_SAMPLES)/sacd/2ch-dsd_5ch-dst.iso -duration 2
+ fate-seek-dss-sp:     CMD = run libavformat/tests/seek$(EXESUF) $(TARGET_SAMPLES)/dss/sp.dss -duration 10
+diff --git a/tests/ref/seek/mkv-eof-byte-seek b/tests/ref/seek/mkv-eof-byte-seek
+new file mode 100644
+index 00000000000..832d22e977f
+--- /dev/null
++++ b/tests/ref/seek/mkv-eof-byte-seek
+@@ -0,0 +1,45 @@
++ret: 0         byte seek to 0 after EOF
++ret: 0         st: 0 flags:1 dts: 0.000000 pts: 0.000000 pos:    279 size: 16384
++ret: 0         st:-1 flags:0  ts:-1.000000
++ret: 0         st: 0 flags:1 dts: 0.000000 pts: 0.000000 pos:    279 size: 16384
++ret: 0         st:-1 flags:1  ts: 1.894167
++ret: 0         st: 0 flags:1 dts: 0.000000 pts: 0.000000 pos:    279 size: 16384
++ret:-1         st: 0 flags:0  ts: 0.788330
++ret: 0         st: 0 flags:1  ts:-0.317504
++ret: 0         st: 0 flags:1 dts: 0.000000 pts: 0.000000 pos:    279 size: 16384
++ret:-1         st:-1 flags:0  ts: 2.576668
++ret: 0         st:-1 flags:1  ts: 1.470835
++ret: 0         st: 0 flags:1 dts: 0.000000 pts: 0.000000 pos:    279 size: 16384
++ret:-1         st: 0 flags:0  ts: 0.365006
++ret: 0         st: 0 flags:1  ts:-0.740828
++ret: 0         st: 0 flags:1 dts: 0.000000 pts: 0.000000 pos:    279 size: 16384
++ret:-1         st:-1 flags:0  ts: 2.153336
++ret: 0         st:-1 flags:1  ts: 1.047503
++ret: 0         st: 0 flags:1 dts: 0.000000 pts: 0.000000 pos:    279 size: 16384
++ret: 0         st: 0 flags:0  ts:-0.058340
++ret: 0         st: 0 flags:1 dts: 0.000000 pts: 0.000000 pos:    279 size: 16384
++ret: 0         st: 0 flags:1  ts: 2.835837
++ret: 0         st: 0 flags:1 dts: 0.000000 pts: 0.000000 pos:    279 size: 16384
++ret:-1         st:-1 flags:0  ts: 1.730004
++ret: 0         st:-1 flags:1  ts: 0.624171
++ret: 0         st: 0 flags:1 dts: 0.000000 pts: 0.000000 pos:    279 size: 16384
++ret: 0         st: 0 flags:0  ts:-0.481664
++ret: 0         st: 0 flags:1 dts: 0.000000 pts: 0.000000 pos:    279 size: 16384
++ret: 0         st: 0 flags:1  ts: 2.412514
++ret: 0         st: 0 flags:1 dts: 0.000000 pts: 0.000000 pos:    279 size: 16384
++ret:-1         st:-1 flags:0  ts: 1.306672
++ret: 0         st:-1 flags:1  ts: 0.200839
++ret: 0         st: 0 flags:1 dts: 0.000000 pts: 0.000000 pos:    279 size: 16384
++ret: 0         st: 0 flags:0  ts:-0.904987
++ret: 0         st: 0 flags:1 dts: 0.000000 pts: 0.000000 pos:    279 size: 16384
++ret: 0         st: 0 flags:1  ts: 1.989167
++ret: 0         st: 0 flags:1 dts: 0.000000 pts: 0.000000 pos:    279 size: 16384
++ret:-1         st:-1 flags:0  ts: 0.883340
++ret: 0         st:-1 flags:1  ts:-0.222493
++ret: 0         st: 0 flags:1 dts: 0.000000 pts: 0.000000 pos:    279 size: 16384
++ret:-1         st: 0 flags:0  ts: 2.671677
++ret: 0         st: 0 flags:1  ts: 1.565844
++ret: 0         st: 0 flags:1 dts: 0.000000 pts: 0.000000 pos:    279 size: 16384
++ret:-1         st:-1 flags:0  ts: 0.460008
++ret: 0         st:-1 flags:1  ts:-0.645825
++ret: 0         st: 0 flags:1 dts: 0.000000 pts: 0.000000 pos:    279 size: 16384
+-- 
+2.54.1
