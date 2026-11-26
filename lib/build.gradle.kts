@@ -45,7 +45,9 @@ android {
     configuredNativeNdkVersion?.let {
         ndkVersion = it
     }
-    compileSdk = 36
+    compileSdk {
+        version = release(37)
+    }
     defaultConfig {
         minSdk = 24
         buildConfigField("String", "VERSION", "\"$version\"")
