@@ -1,0 +1,89 @@
+Subject: [PATCH] avformat/seek: cap the MP4 index buffer estimate
+
+Network MP4 input can spend a long time rescaling timestamps across
+every stream pair before the header opens. Limit the cross-stream
+estimate to 1,048,576 rescalings and use the largest offset found so
+far. Scan sample sizes once independently to keep the short-seek
+threshold based on the full index. The index itself is untouched.
+
+diff --git a/libavformat/seek.c b/libavformat/seek.c
+--- a/libavformat/seek.c
++++ b/libavformat/seek.c
+@@ -176,6 +176,7 @@
+ {
+     int64_t pos_delta = 0;
+     int64_t skip = 0;
++    unsigned remaining_rescales = 1 << 20;
+     //We could use URLProtocol flags here but as many user applications do not use URLProtocols this would be unreliable
+     const char *proto = avio_find_protocol_name(s->url);
+     FFIOContext *ctx;
+@@ -192,27 +193,53 @@
+     if (proto && !(strcmp(proto, "file") && strcmp(proto, "pipe") && strcmp(proto, "cache")))
+         return;
+ 
++    if (s->nb_streams < 2)
++        return;
++
++    /* Keep the short-seek estimate independent of the cross-stream scan. */
++    for (unsigned i = 0; i < s->nb_streams; i++) {
++        const FFStream *sti = ffstream(s->streams[i]);
++
++        for (int j = 0; j < sti->nb_index_entries; j++) {
++            const AVIndexEntry *e = &sti->index_entries[j];
++
++            if (e->size < (1 << 23))
++                skip = FFMAX(skip, e->size);
++        }
++    }
++
++    /* Only the buffer estimate needs this scan. Bound startup work on large indexes. */
+     for (unsigned ist1 = 0; ist1 < s->nb_streams; ist1++) {
+         AVStream *const st1  = s->streams[ist1];
+         FFStream *const sti1 = ffstream(st1);
++
++        if (!sti1->nb_index_entries)
++            continue;
+         for (unsigned ist2 = 0; ist2 < s->nb_streams; ist2++) {
+             AVStream *const st2  = s->streams[ist2];
+             FFStream *const sti2 = ffstream(st2);
+ 
+-            if (ist1 == ist2)
++            if (ist1 == ist2 || !sti2->nb_index_entries)
+                 continue;
+ 
+-            for (int i1 = 0, i2 = 0; i1 < sti1->nb_index_entries; i1++) {
++            for (int i1 = 0, i2 = 0;
++                 i1 < sti1->nb_index_entries && i2 < sti2->nb_index_entries; i1++) {
+                 const AVIndexEntry *const e1 = &sti1->index_entries[i1];
+-                int64_t e1_pts = av_rescale_q(e1->timestamp, st1->time_base, AV_TIME_BASE_Q);
+-
+-                if (e1->size < (1 << 23))
+-                    skip = FFMAX(skip, e1->size);
++                int64_t e1_pts;
++
++                if (!remaining_rescales)
++                    goto configure_buffers;
++                remaining_rescales--;
++                e1_pts = av_rescale_q(e1->timestamp, st1->time_base, AV_TIME_BASE_Q);
+ 
+                 for (; i2 < sti2->nb_index_entries; i2++) {
+                     const AVIndexEntry *const e2 = &sti2->index_entries[i2];
+-                    int64_t e2_pts = av_rescale_q(e2->timestamp, st2->time_base, AV_TIME_BASE_Q);
+-                    int64_t cur_delta;
++                    int64_t e2_pts, cur_delta;
++
++                    if (!remaining_rescales)
++                        goto configure_buffers;
++                    remaining_rescales--;
++                    e2_pts = av_rescale_q(e2->timestamp, st2->time_base, AV_TIME_BASE_Q);
+                     if (e2_pts < e1_pts || e2_pts - (uint64_t)e1_pts < time_tolerance)
+                         continue;
+                     cur_delta = FFABS(e1->pos - e2->pos);
+@@ -224,6 +251,7 @@
+         }
+     }
+ 
++configure_buffers:
+     pos_delta *= 2;
+     ctx = ffiocontext(s->pb);
+     /* XXX This could be adjusted depending on protocol*/
