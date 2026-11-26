@@ -1,0 +1,105 @@
+Subject: [PATCH] audio/filter: support E-AC-3 IEC 61937 output
+
+diff --git a/audio/filter/af_lavcac3enc.c b/audio/filter/af_lavcac3enc.c
+--- a/audio/filter/af_lavcac3enc.c
++++ b/audio/filter/af_lavcac3enc.c
+@@ -51,6 +51,8 @@
+ #define AC3_MAX_CHANNELS 6
+ #define AC3_MAX_CODED_FRAME_SIZE 3840
+ #define AC3_FRAME_SIZE (6  * 256)
++#define EAC3_CARRIER_RATE 192000
++#define EAC3_BURST_SAMPLES (AC3_FRAME_SIZE * 4)
+ static const uint16_t ac3_bitrate_tab[19] = {
+     32, 40, 48, 56, 64, 80, 96, 112, 128,
+     160, 192, 224, 256, 320, 384, 448, 512, 576, 640
+@@ -76,7 +78,8 @@
+     struct AVCodecContext *lavc_actx;
+     AVPacket              *lavc_pkt;
+     int bit_rate;
+-    int out_samples;    // upper bound on encoded output per AC3 frame
++    int out_samples;    // upper bound on encoded output per frame
++    bool eac3;
+ };
+ 
+ static bool reinit(struct mp_filter *f)
+@@ -89,7 +92,7 @@
+         {0, 96000, 192000, 256000, 384000, 448000, 448000};
+ 
+     if (s->opts->add_iec61937_header) {
+-        s->out_samples = AC3_FRAME_SIZE;
++        s->out_samples = s->eac3 ? EAC3_BURST_SAMPLES : AC3_FRAME_SIZE;
+     } else {
+         s->out_samples = AC3_MAX_CODED_FRAME_SIZE /
+                          mp_aframe_get_sstride(s->in_frame);
+@@ -122,12 +125,18 @@
+     s->lavc_actx->bit_rate = bit_rate;
+ 
+     if (avcodec_open2(s->lavc_actx, s->lavc_acodec, NULL) < 0) {
+-        MP_ERR(f, "Couldn't open codec %s, br=%d.\n", "ac3", bit_rate);
++        MP_ERR(f, "Couldn't open codec %s, br=%d.\n", s->opts->encoder, bit_rate);
+         return false;
+     }
+ 
+     if (s->lavc_actx->frame_size < 1) {
+         MP_ERR(f, "encoder didn't specify input frame size\n");
++        return false;
++    }
++
++    // The E-AC-3 burst below carries one six-block frame.
++    if (s->eac3 && s->lavc_actx->frame_size != AC3_FRAME_SIZE) {
++        MP_ERR(f, "E-AC-3 requires six-block encoder frames.\n");
+         return false;
+     }
+ 
+@@ -219,9 +228,9 @@
+         goto error;
+ 
+     out = mp_aframe_create();
+-    mp_aframe_set_format(out, AF_FORMAT_S_AC3);
++    mp_aframe_set_format(out, s->eac3 ? AF_FORMAT_S_EAC3 : AF_FORMAT_S_AC3);
+     mp_aframe_set_chmap(out, &(struct mp_chmap)MP_CHMAP_INIT_STEREO);
+-    mp_aframe_set_rate(out, 48000);
++    mp_aframe_set_rate(out, s->eac3 ? EAC3_CARRIER_RATE : 48000);
+ 
+     if (mp_aframe_pool_allocate(s->out_pool, out, s->out_samples) < 0)
+         goto error;
+@@ -234,7 +243,14 @@
+     int header_len = 0;
+     char hdr[8];
+ 
+-    if (s->opts->add_iec61937_header && pkt->size > 5) {
++    if (s->eac3) {
++        frame_size = EAC3_BURST_SAMPLES * sstride;
++        header_len = sizeof(hdr);
++        AV_WL16(hdr,     0xF872);
++        AV_WL16(hdr + 2, 0x4E1F);
++        AV_WL16(hdr + 4, 0x0015);  // IEC 61937 E-AC-3 data type
++        AV_WL16(hdr + 6, pkt->size);  // E-AC-3 uses bytes
++    } else if (s->opts->add_iec61937_header && pkt->size > 5) {
+         int bsmod = pkt->data[5] & 0x7;
+         int len = frame_size;
+ 
+@@ -248,8 +264,8 @@
+         AV_WL16(hdr + 6, len << 3); // number of bits in payload
+     }
+ 
+-    if (frame_size > s->out_samples * sstride)
+-        abort();
++    if (frame_size > s->out_samples * sstride || pkt->size > frame_size - header_len)
++        goto error;
+ 
+     uint8_t **planes = mp_aframe_get_data_rw(out);
+     if (!planes)
+@@ -328,6 +344,12 @@
+     s->lavc_acodec = avcodec_find_encoder_by_name(s->opts->encoder);
+     if (!s->lavc_acodec) {
+         MP_ERR(f, "Couldn't find encoder %s.\n", s->opts->encoder);
++        goto error;
++    }
++
++    s->eac3 = s->lavc_acodec->id == AV_CODEC_ID_EAC3;
++    if (s->eac3 && !s->opts->add_iec61937_header) {
++        MP_ERR(f, "E-AC-3 requires IEC 61937 output.\n");
+         goto error;
+     }
+ 

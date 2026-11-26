@@ -54,8 +54,8 @@ args=(
 	# to keep the build lean we disable some feature quite aggressively:
 	# - devices: no practical use on Android
 	--disable-{encoders,devices}
-	# Screenshots and on-device Dolby Digital surround conversion.
-	--enable-encoder=mjpeg,png,ac3
+	# Screenshots and on-device Dolby Digital / Dolby Digital Plus conversion.
+	--enable-encoder=mjpeg,png,ac3,eac3
 )
 ../configure "${args[@]}"
 
