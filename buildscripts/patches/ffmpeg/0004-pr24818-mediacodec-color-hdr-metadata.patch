@@ -99,30 +99,16 @@ index 71b2968..8c6c8fc 100644
  static av_cold int mediacodec_decode_init(AVCodecContext *avctx)
  {
      int ret;
-@@ -477,8 +555,26 @@ static av_cold int mediacodec_decode_init(AVCodecContext *avctx)
-     ff_AMediaFormat_setString(format, "mime", codec_mime);
- 
-     if (avctx->codec_type == AVMEDIA_TYPE_VIDEO) {
-+        int value;
-         ff_AMediaFormat_setInt32(format, "width", avctx->width);
-         ff_AMediaFormat_setInt32(format, "height", avctx->height);
-+        value = ff_AMediaFormatColorRange_from_AVColorRange(avctx->color_range);
-+        if (value != COLOR_RANGE_UNSPECIFIED)
-+            ff_AMediaFormat_setInt32(format, "color-range", value);
+@@ -503,7 +581,12 @@ static av_cold int mediacodec_decode_init(AVCodecContext *avctx)
+         ret = ff_AMediaFormatColorTransfer_from_AVColorTransfer(avctx->color_trc);
+         if (ret != COLOR_TRANSFER_UNSPECIFIED)
+             ff_AMediaFormat_setInt32(format, "color-transfer", ret);
 +
-+        value = ff_AMediaFormatColorStandard_from_AVColorSpace(avctx->colorspace);
-+        if (value != COLOR_STANDARD_UNSPECIFIED)
-+            ff_AMediaFormat_setInt32(format, "color-standard", value);
-+
-+        value = ff_AMediaFormatColorTransfer_from_AVColorTransfer(avctx->color_trc);
-+        if (value != COLOR_TRANSFER_UNSPECIFIED)
-+            ff_AMediaFormat_setInt32(format, "color-transfer", value);
-+
-+        value = ff_AMediaCodecProfile_getProfileFromAVCodecContext(avctx);
-+        if (value > 0 && strcmp(codec_mime, "video/dolby-vision"))
-+            ff_AMediaFormat_setInt32(format, "profile", value);
-+
++        ret = ff_AMediaCodecProfile_getProfileFromAVCodecContext(avctx);
++        if (ret > 0 && strcmp(codec_mime, "video/dolby-vision"))
++            ff_AMediaFormat_setInt32(format, "profile", ret);
 +        mediacodec_set_hdr_static_info(avctx, format);
+         ret = 0;
      } else {
          ff_AMediaFormat_setInt32(format, "channel-count", avctx->ch_layout.nb_channels);
          ff_AMediaFormat_setInt32(format, "sample-rate", avctx->sample_rate);

@@ -9,9 +9,9 @@ diff --git a/libavcodec/mediacodecdec.c b/libavcodec/mediacodecdec.c
  #include "libavutil/common.h"
  #include "libavutil/mem.h"
  #include "libavutil/opt.h"
-@@ -305,6 +306,45 @@
+@@ -325,6 +326,45 @@
+            standard : COLOR_STANDARD_UNSPECIFIED;
  }
- #endif
 
 +static int mediacodec_set_dovi_format(AVCodecContext *avctx,
 +                                      FFAMediaFormat *format,
